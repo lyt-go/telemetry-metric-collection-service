@@ -172,10 +172,14 @@ func (e *EffectCounter) Count() int { e.mu.Lock(); defer e.mu.Unlock(); return e
 func RetryJob(store *runtimeops.JobStore, effects *EffectCounter, id string, stale <-chan struct{}) {
 	key := "export:" + id
 	store.Save(runtimeops.Job{ID: id, State: "running", IdempotencyKey: key, Version: 1})
-	go func() { <-stale; store.Save(runtimeops.Job{ID: id, State: "running", IdempotencyKey: key, Version: 1}) }()
-	effects.Apply(key + ":first")
-	effects.Apply(key + ":retry")
+	// 外部导出按幂等键去重：同一任务只导出一次，首轮与重试共享一个 key。
+	effects.Apply(key)
 	store.Save(runtimeops.Job{ID: id, State: "succeeded", IdempotencyKey: key, Version: 2})
+	// 前一轮晚到的回调只能回写 running/Version1，由 JobStore 终态+版本号挡下，不会覆盖 succeeded。
+	go func() {
+		<-stale
+		store.Save(runtimeops.Job{ID: id, State: "running", IdempotencyKey: key, Version: 1})
+	}()
 }
 
 func WaitForDispatcher(ctx context.Context, d *runtimeops.Dispatcher) error {

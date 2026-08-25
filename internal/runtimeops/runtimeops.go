@@ -326,17 +326,33 @@ type Job struct {
 	Version                   int
 }
 type JobStore struct {
-	mu     sync.Mutex
-	detail map[string]Job
-	list   map[string]Job
+	mu       sync.Mutex
+	detail   map[string]Job
+	list     map[string]Job
+	rejected int
 }
 
 func NewJobStore() *JobStore {
 	return &JobStore{detail: make(map[string]Job), list: make(map[string]Job)}
 }
+
+// Save 以乐观版本号 + 终态保护写入任务，返回是否被接受：
+//   - 已 succeeded 的任务拒绝任何非 succeeded 的回写（成功状态不能倒退）；
+//   - 旧版本不能覆盖新版本（挡住前一轮晚到的回调）。
 func (s *JobStore) Save(job Job) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	existing, ok := s.detail[job.ID]
+	if ok {
+		if existing.State == "succeeded" && job.State != "succeeded" {
+			s.rejected++
+			return false
+		}
+		if job.Version < existing.Version {
+			s.rejected++
+			return false
+		}
+	}
 	s.detail[job.ID], s.list[job.ID] = job, job
 	return true
 }
@@ -345,3 +361,4 @@ func (s *JobStore) Get(id string) (Job, Job) {
 	defer s.mu.Unlock()
 	return s.detail[id], s.list[id]
 }
+func (s *JobStore) Rejected() int { s.mu.Lock(); defer s.mu.Unlock(); return s.rejected }
