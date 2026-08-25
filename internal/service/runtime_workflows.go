@@ -112,13 +112,17 @@ func BuildRuleBundle(cache *runtimeops.BundleCache, key string, labels map[strin
 
 func ApplyDefaultLabels(input map[string]string, defaults map[string]string, validator runtimeops.Validator) (map[string]string, error) {
 	out := runtimeops.NewLabels(input)
+	// 即使配置为空，NewLabels 也会给出可写 map，这里安全地补默认标签（如地域）。
 	for k, v := range defaults {
 		if out[k] == "" {
 			out[k] = v
 		}
 	}
-	if err := validator.Validate(out); err != nil {
-		return nil, err
+	// 标签检查是可选的：未配置校验键时 validator 为 nil，跳过校验。
+	if validator != nil {
+		if err := validator.Validate(out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

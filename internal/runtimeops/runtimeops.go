@@ -226,15 +226,16 @@ func (v *RequiredValidator) Validate(m map[string]string) error {
 }
 func NewValidator(key string) Validator {
 	if key == "" {
-		var validator *RequiredValidator
-		return validator
+		// 没有配置必填标签时，标签检查是可选的：返回真正的 nil 接口，
+		// 而不是包裹 nil 指针的 typed-nil 接口（后者会让 `validator != nil` 永远成立，
+		// 导致 ApplyDefaultLabels 走到 Validate 调用并触发空指针）。
+		return nil
 	}
 	return &RequiredValidator{Key: key}
 }
 func NewLabels(src map[string]string) map[string]string {
-	if src == nil {
-		return nil
-	}
+	// 始终返回可写的 map，即便是空配置：调用方（如 ApplyDefaultLabels）
+	// 会在其上补默认标签，返回 nil 会导致向 nil map 写入时崩溃。
 	return cloneMap(src)
 }
 
