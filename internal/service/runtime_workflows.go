@@ -149,7 +149,7 @@ func RunCollection(ctx context.Context, dispatcher *runtimeops.Dispatcher, attem
 }
 
 func CollectSamples(ctx context.Context, inputs []string, work func(string) (string, error)) ([]string, error) {
-	return runtimeops.Fanout(context.Background(), inputs, work)
+	return runtimeops.Fanout(ctx, inputs, work)
 }
 
 type EffectCounter struct {

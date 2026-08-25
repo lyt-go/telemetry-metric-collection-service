@@ -301,20 +301,18 @@ func Fanout(ctx context.Context, inputs []string, work func(string) (string, err
 		input := input
 		wg.Add(1)
 		go func() {
+			defer wg.Done() // always release, even on the error path
 			v, err := work(input)
-			if err != nil {
-				results <- result{v, err}
-				return
-			}
-			defer wg.Done()
-			results <- result{v, nil}
+			results <- result{v, err}
 		}()
 	}
 	go func() { wg.Wait(); close(results) }()
 	out := make([]string, 0, len(inputs))
 	for r := range results {
 		if r.err != nil {
-			continue
+			// fail-fast: return the source error and tear down the rest of the batch.
+			cancel()
+			return out, r.err
 		}
 		out = append(out, r.value)
 	}
