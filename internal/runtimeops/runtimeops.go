@@ -261,17 +261,24 @@ type Dispatcher struct {
 	calls int
 }
 
-func (d *Dispatcher) Run(ctx context.Context, attempt func() error) error {
+func (d *Dispatcher) Run(ctx context.Context, attempt func(context.Context) error) error {
 	for {
+		// 每轮发起前检查上下文是否已取消（请求超时或服务关闭），
+		// 取消则立即退出重试，避免超时后仍对同一来源无限重试、调用次数持续上涨。
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
 		d.mu.Lock()
 		d.calls++
 		d.mu.Unlock()
-		if err := attempt(); err == nil {
+		if err := attempt(ctx); err == nil {
 			return nil
 		}
 	}
 }
-func (d *Dispatcher) Start(ctx context.Context, attempt func() error) <-chan error {
+func (d *Dispatcher) Start(ctx context.Context, attempt func(context.Context) error) <-chan error {
 	ch := make(chan error, 1)
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); ch <- d.Run(ctx, attempt); close(ch) }()

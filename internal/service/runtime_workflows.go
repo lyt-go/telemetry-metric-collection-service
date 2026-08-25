@@ -144,8 +144,10 @@ func RecordRequest(pool *runtimeops.RequestPool, audit *AsyncAudit, identity str
 	go func() { <-gate; audit.Add(snapshotIdentity + ":" + fmt.Sprint(snapshotValues)); done <- struct{}{} }()
 }
 
-func RunCollection(ctx context.Context, dispatcher *runtimeops.Dispatcher, attempt func() error) <-chan error {
-	return dispatcher.Start(context.Background(), attempt)
+func RunCollection(ctx context.Context, dispatcher *runtimeops.Dispatcher, attempt func(context.Context) error) <-chan error {
+	// 透传调用方的 ctx（含请求超时与关闭信号），而不是丢弃成 context.Background()，
+	// 否则超时/关闭后重试循环拿到的上下文永不取消，无法及时停掉。
+	return dispatcher.Start(ctx, attempt)
 }
 
 func CollectSamples(ctx context.Context, inputs []string, work func(string) (string, error)) ([]string, error) {
@@ -188,6 +190,20 @@ func WaitForDispatcher(ctx context.Context, d *runtimeops.Dispatcher) error {
 	}
 }
 
-func SleepAttempt(delay time.Duration, err error) func() error {
-	return func() error { time.Sleep(delay); return err }
+// SleepAttempt 返回一个带延迟的尝试函数。与裸 time.Sleep 不同，
+// 延迟可被 ctx 取消打断，超时或关闭时无需等满整个 delay 即可返回。
+func SleepAttempt(delay time.Duration, err error) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if delay <= 0 {
+			return err
+		}
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
